@@ -4174,7 +4174,7 @@ populateCareerApplyOptions();
         ========================================================= */
 
         const GOOGLE_SCRIPT_MAHASISWA_URL =
-            "https://script.google.com/macros/s/AKfycbw5BVlfIFWxDcvfqyUGEguOjbjbwapr08rxpND5ScHCZWsJTnoNxPRt40SfTEibGgWciA/exec";
+            "https://script.google.com/macros/s/AKfycbzfu2VsUQDkbq30iKugr7Ahy7lDVSVWt0BRxt9jmWDKFyP4CF01xdWhvqb94t8VFog3Mg/exec";
 
         const GOOGLE_SCRIPT_CIVITAS_URL =
             
@@ -4196,6 +4196,12 @@ populateCareerApplyOptions();
         ========================================================= */
 
         const MAX_PRODI_QUOTA = 50;
+        const STUDENT_QUOTA_API_VERSION = 'quota-50-v2';
+        function validateStudentQuota(response) {
+            if (!response || Number(response.quotaLimit) !== MAX_PRODI_QUOTA || response.apiVersion !== STUDENT_QUOTA_API_VERSION) {
+                throw new Error('Sistem pendaftaran mahasiswa belum menggunakan versi kuota terbaru (50 per prodi). Hubungi admin untuk memperbarui deployment Apps Script.');
+            }
+        }
         const DEFAULT_DIVISI_QUOTA = 5;
         const DIVISI_QUOTA_LIMITS = {
             "Biro Akademik": 8,
@@ -4315,6 +4321,9 @@ populateCareerApplyOptions();
                             if (!result || result.ok !== true || !result.counts) {
                                 reject(new Error((result && result.message) || "Format respons kuota " + type + " tidak sesuai."));
                                 return;
+                            }
+                            if (type === 'mahasiswa') {
+                                try { validateStudentQuota(result); } catch (error) { reject(error); return; }
                             }
                             resolve(result);
                         };
@@ -4540,7 +4549,7 @@ populateCareerApplyOptions();
                         const current =
                             prodiCounts[prodi] || 0;
 
-                        const terdaftar = Math.min(MAX_PRODI_QUOTA, Math.max(0, current));
+                        const terdaftar = Math.max(0, current);
                         const badge = document.getElementById(`quota-badge-${prodi}`);
                         const value = document.getElementById(`quota-val-${prodi}`);
 
@@ -4931,19 +4940,6 @@ populateCareerApplyOptions();
                     }
 
 
-                    const current =
-                        prodiCounts[prodi] || 0;
-
-
-                    if (
-                        current >=
-                        MAX_PRODI_QUOTA
-                    ) {
-
-                        showNotice("Mohon maaf, kuota prodi ini sudah penuh.", "Kuota Penuh", "warning");
-
-                        return;
-                    }
 
 
                     const originalText =
@@ -4970,6 +4966,8 @@ populateCareerApplyOptions();
 
                     const dataPayload = {
 
+                        expectedQuota: MAX_PRODI_QUOTA,
+                        apiVersion: STUDENT_QUOTA_API_VERSION,
                         type: "Mahasiswa",
 
                         nama: nama,
@@ -4989,6 +4987,12 @@ populateCareerApplyOptions();
 
                     try {
 
+                        // Verifikasi deployment sebelum mengirim data pendaftaran.
+                        const quota = await fetchQuotaFromScript(GOOGLE_SCRIPT_MAHASISWA_URL, "mahasiswa");
+                        applyConfirmedQuota(quota, "mahasiswa");
+                        if (Number(prodiCounts[prodi]) >= MAX_PRODI_QUOTA) {
+                            throw new Error(`Kuota program studi ${prodi} sudah penuh (${prodiCounts[prodi]}/${MAX_PRODI_QUOTA}).`);
+                        }
                         const response = await sendToGoogleScript(
                             GOOGLE_SCRIPT_MAHASISWA_URL,
                             dataPayload,
